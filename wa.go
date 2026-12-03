@@ -46,6 +46,9 @@ type WA struct {
 
 	linkMu sync.Mutex
 	link   linkState // the in-browser linking session, see link.go
+
+	retryMu sync.Mutex
+	retries map[types.MessageID]chan *events.MediaRetry // pending media re-uploads, see mediaretry.go
 }
 
 // Client is the current whatsmeow client. Read it per use: linking again swaps it.
@@ -91,6 +94,8 @@ func (w *WA) handleEvent(rawEvt any) {
 		}
 	case *events.HistorySync:
 		w.ingestHistory(ctx, evt.Data)
+	case *events.MediaRetry:
+		w.handleMediaRetry(evt)
 	case *events.GroupInfo:
 		if evt.Name != nil {
 			_ = w.store.SetChatName(ctx, evt.JID.String(), true, evt.Name.Name)
@@ -289,6 +294,7 @@ func (w *WA) RequestOlderHistory(ctx context.Context, chat types.JID, count int)
 }
 
 // DownloadMedia fetches and decrypts a media message, caching it under <data-dir>/media.
+// Media that has expired on WhatsApp's servers is re-uploaded by the phone on request.
 func (w *WA) DownloadMedia(ctx context.Context, m *MessageRow) (string, []byte, error) {
 	dir := filepath.Join(w.dataDir, "media", safeName(m.ChatJID))
 	path := filepath.Join(dir, safeName(m.ID)+extensionFor(m))
@@ -303,9 +309,23 @@ func (w *WA) DownloadMedia(ctx context.Context, m *MessageRow) (string, []byte, 
 	if err := proto.Unmarshal(raw, &msg); err != nil {
 		return "", nil, fmt.Errorf("decode stored message: %w", err)
 	}
-	data, err := w.Client().DownloadAny(ctx, &msg)
+	part, setPath := downloadablePart(&msg)
+	if part == nil {
+		return "", nil, fmt.Errorf("message %s has no downloadable media", m.ID)
+	}
+	data, err := w.Client().Download(ctx, part)
+	if mediaGone(err) {
+		// Expired on WhatsApp's servers: ask the phone to upload it again, then retry once.
+		w.log.Info().Str("id", m.ID).Err(err).Msg("media expired on the server, asking the phone to re-upload")
+		path, retryErr := w.retryMediaFromPhone(ctx, m, part.GetMediaKey())
+		if retryErr != nil {
+			return "", nil, fmt.Errorf("download failed: the media is gone from WhatsApp's servers (%v) and asking the phone to re-upload it failed: %w", err, retryErr)
+		}
+		setPath(path)
+		data, err = w.Client().Download(ctx, part)
+	}
 	if err != nil {
-		return "", nil, fmt.Errorf("download failed (media older than a few weeks is often gone from WhatsApp's servers): %w", err)
+		return "", nil, fmt.Errorf("download failed: %w", err)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", nil, err

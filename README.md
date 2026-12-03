@@ -50,7 +50,7 @@ capability**.
 | `search_messages` | Substring search over text, captions, and file names across all chats or one chat, with `sender`, date, `kind`, and `offset` filters |
 | `get_message_context` | A message with N messages before and after it |
 | `search_contacts` | Find people by name or number and get their JIDs |
-| `download_media` | Decrypt and cache an attachment and return its path. Images are also returned inline |
+| `download_media` | Decrypt and cache an attachment and return its path. Images are also returned inline. Expired media is re-uploaded by the phone |
 | `request_older_history` | Ask the phone for messages older than the oldest archived one in a chat |
 
 Wherever a tool takes `chat` or `sender`, you can pass a JID (`4915112345678@s.whatsapp.net`,
@@ -165,8 +165,12 @@ remove all data.
   connected. `--full-history` asks for much more, but only takes effect at link time: `logout`, then
   `login` again. Use `request_older_history` to go further back one chat at a time. It works in steps
   of up to 200 messages and needs the phone online.
-- **Media expiry.** WhatsApp servers drop media after some weeks, so downloading old attachments
-  can fail. Only attachments you've downloaded before are cached locally.
+- **Media expiry.** WhatsApp servers drop media after some weeks. When a download fails with
+  403/404/410, `download_media` asks your phone to upload the file again (as WhatsApp does when
+  you tap an old attachment), which takes a few seconds and needs the phone online. The request
+  goes only to your own phone. It fails when the phone no longer has the file; the phone then
+  often doesn't answer at all, so the call gives up after about a minute. Downloaded attachments
+  are cached locally.
 - **Voice notes** come back as audio files (`.ogg`) and are not transcribed.
 - **Session expiry.** A linked device is logged out if the phone doesn't connect for about 14
   days. After that, run `login` again (see above about stopping the server first). The server

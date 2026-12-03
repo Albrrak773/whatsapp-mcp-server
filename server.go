@@ -882,7 +882,7 @@ func newMCPServer(a *App) *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{Name: "search_contacts", Annotations: ro,
 		Description: "Find people by name or phone number fragment (address book names, WhatsApp profile names). Returns JIDs usable as `chat`/`sender`."}, a.searchContacts)
 	mcp.AddTool(s, &mcp.Tool{Name: "download_media", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(true)},
-		Description: "Download the image/video/audio/document attached to a message into the local media cache and return its file path. Images are also returned inline so you can look at them. Requires a live connection."}, a.downloadMedia)
+		Description: "Download the image/video/audio/document attached to a message into the local media cache and return its file path. Images are also returned inline so you can look at them. Old media that expired on WhatsApp's servers is re-uploaded by the phone, which can take a few seconds. Requires a live connection."}, a.downloadMedia)
 	mcp.AddTool(s, &mcp.Tool{Name: "request_older_history", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(true)},
 		Description: "Ask the user's phone to send messages older than the oldest archived one for a chat (WhatsApp on-demand history sync). Waits briefly and reports how many arrived. The phone must be online. Repeat to go further back."}, a.requestHistory)
 
